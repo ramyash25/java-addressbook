@@ -5,6 +5,7 @@ pipeline {
 		AWS_REGION = 'ap-south-1'
         ECR_REGISTRY = '417873488781.dkr.ecr.ap-south-1.amazonaws.com'
         ECR_REPOSITORY = 'java-addressbook'
+		K8S_HOST = '172.31.12.171'
     	}
 
     stages {
@@ -72,57 +73,61 @@ pipeline {
             '''
             }
 	}
-    stage('Deploy to Kubernetes') {
-            steps {
-                withCredentials([
-                    sshUserPrivateKey(
-                        credentialsId: 'k8s-ec2-ssh',
-                        keyFileVariable: 'SSH_KEY',
-                        usernameVariable: 'SSH_USER'
-                    )
-                ]) {
-					sh '''
-                        set +x
+    
+stage('Deploy to Kubernetes') {
+    steps {
+        withCredentials([
+            sshUserPrivateKey(
+                credentialsId: 'k8s-ec2-ssh',
+                keyFileVariable: 'SSH_KEY',
+                usernameVariable: 'SSH_USER'
+            )
+        ]) {
+            sh '''
+                set +x
 
-                        ssh -i "$SSH_KEY" \
-                        -o BatchMode=yes \
-                        -o StrictHostKeyChecking=accept-new \
-                        "$SSH_USER@${K8S_HOST}" \
-                        "AWS_REGION='${AWS_REGION}' ECR_REGISTRY='${ECR_REGISTRY}' ECR_REPOSITORY='${ECR_REPOSITORY}' IMAGE_TAG='${BUILD_NUMBER}' bash -s" <<'REMOTE'
+                ssh -i "$SSH_KEY" \
+                    -o BatchMode=yes \
+                    -o StrictHostKeyChecking=accept-new \
+                    "$SSH_USER@${K8S_HOST}" \
+                    "AWS_REGION='${AWS_REGION}' ECR_REGISTRY='${ECR_REGISTRY}' ECR_REPOSITORY='${ECR_REPOSITORY}' IMAGE_TAG='${BUILD_NUMBER}' bash -s" <<'REMOTE'
 
-                        set -euo pipefail
+set -euo pipefail
 
-                        echo "Refreshing ECR authentication..."
+echo "Refreshing ECR authentication..."
 
-                        TOKEN=$(aws ecr get-login-password --region "$AWS_REGION")
+TOKEN=$(aws ecr get-login-password --region "$AWS_REGION")
 
-                        kubectl create secret docker-registry ecr-secret \
-                            --docker-server="$ECR_REGISTRY" \
-                            --docker-username=AWS \
-                            --docker-password="$TOKEN" \
-                            --dry-run=client -o yaml | kubectl apply -f -
+kubectl create secret docker-registry ecr-secret \
+    --docker-server="$ECR_REGISTRY" \
+    --docker-username=AWS \
+    --docker-password="$TOKEN" \
+    --dry-run=client -o yaml | kubectl apply -f -
 
-                        unset TOKEN
+unset TOKEN
 
-                        echo "Updating Kubernetes deployment..."
+echo "Updating Kubernetes deployment..."
 
-                        kubectl set image deployment/addressbook-deployment \
-                            addressbook="$ECR_REGISTRY/$ECR_REPOSITORY:$IMAGE_TAG"
+kubectl set image deployment/addressbook-deployment \
+    addressbook="$ECR_REGISTRY/$ECR_REPOSITORY:$IMAGE_TAG"
 
-                        echo "Waiting for rollout..."
+echo "Waiting for rollout..."
 
-                        kubectl rollout status deployment/addressbook-deployment \
-                            --timeout=180s
+kubectl rollout status deployment/addressbook-deployment \
+    --timeout=180s
 
-                        echo "Checking application pods..."
+echo "Checking application pods..."
 
-                        kubectl get pods -l app=addressbook -o wide
+kubectl get pods -l app=addressbook -o wide
 
-                        REMOTE
-                    '''
-                }
-            }
+REMOTE
+            '''
         }
+    }
+}
+
+	
+     
     }
 }
 
