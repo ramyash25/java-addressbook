@@ -72,7 +72,57 @@ pipeline {
             '''
             }
 	}
+    stage('Deploy to Kubernetes') {
+            steps {
+                withCredentials([
+                    sshUserPrivateKey(
+                        credentialsId: 'k8s-ec2-ssh',
+                        keyFileVariable: 'SSH_KEY',
+                        usernameVariable: 'SSH_USER'
+                    )
+                ]) {
+					sh '''
+                        set +x
 
+                        ssh -i "$SSH_KEY" \
+                        -o BatchMode=yes \
+                        -o StrictHostKeyChecking=accept-new \
+                        "$SSH_USER@${K8S_HOST}" \
+                        "AWS_REGION='${AWS_REGION}' ECR_REGISTRY='${ECR_REGISTRY}' ECR_REPOSITORY='${ECR_REPOSITORY}' IMAGE_TAG='${BUILD_NUMBER}' bash -s" <<'REMOTE'
+
+                        set -euo pipefail
+
+                        echo "Refreshing ECR authentication..."
+
+                        TOKEN=$(aws ecr get-login-password --region "$AWS_REGION")
+
+                        kubectl create secret docker-registry ecr-secret \
+                            --docker-server="$ECR_REGISTRY" \
+                            --docker-username=AWS \
+                            --docker-password="$TOKEN" \
+                            --dry-run=client -o yaml | kubectl apply -f -
+
+                        unset TOKEN
+
+                        echo "Updating Kubernetes deployment..."
+
+                        kubectl set image deployment/addressbook-deployment \
+                            addressbook="$ECR_REGISTRY/$ECR_REPOSITORY:$IMAGE_TAG"
+
+                        echo "Waiting for rollout..."
+
+                        kubectl rollout status deployment/addressbook-deployment \
+                            --timeout=180s
+
+                        echo "Checking application pods..."
+
+                        kubectl get pods -l app=addressbook -o wide
+
+                        REMOTE
+                    '''
+                }
+            }
+        }
     }
 }
 
