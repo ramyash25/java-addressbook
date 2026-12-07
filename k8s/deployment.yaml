@@ -16,7 +16,7 @@ spec:
         - name: ecr-secret
       containers:
         - name: addressbook
-          image: 417873488781.dkr.ecr.ap-south-1.amazonaws.com/java-addressbook:16
+          image: IMAGE_PLACEHOLDER
           imagePullPolicy: Always
           ports:
             - containerPort: 8080
