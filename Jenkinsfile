@@ -74,6 +74,7 @@ pipeline {
             }
 	}
     
+  
 stage('Deploy to Kubernetes') {
     steps {
         withCredentials([
@@ -84,13 +85,38 @@ stage('Deploy to Kubernetes') {
             )
         ]) {
             sh '''
+                set -e
                 set +x
+
+                echo "Preparing Kubernetes manifests..."
+
+                mkdir -p k8s-rendered
+
+                sed "s|IMAGE_PLACEHOLDER|${ECR_REGISTRY}/${ECR_REPOSITORY}:${BUILD_NUMBER}|" \
+                    k8s/deployment.yaml > k8s-rendered/deployment.yaml
+
+                cp k8s/service.yaml k8s-rendered/service.yaml
+
+                echo "Copying manifests to Kubernetes EC2..."
 
                 ssh -i "$SSH_KEY" \
                     -o BatchMode=yes \
                     -o StrictHostKeyChecking=accept-new \
                     "$SSH_USER@${K8S_HOST}" \
-                    "AWS_REGION='${AWS_REGION}' ECR_REGISTRY='${ECR_REGISTRY}' ECR_REPOSITORY='${ECR_REPOSITORY}' IMAGE_TAG='${BUILD_NUMBER}' bash -s" <<'REMOTE'
+                    "mkdir -p /tmp/addressbook-k8s"
+
+                scp -i "$SSH_KEY" \
+                    -o BatchMode=yes \
+                    -o StrictHostKeyChecking=accept-new \
+                    k8s-rendered/deployment.yaml \
+                    k8s-rendered/service.yaml \
+                    "$SSH_USER@${K8S_HOST}:/tmp/addressbook-k8s/"
+
+                ssh -i "$SSH_KEY" \
+                    -o BatchMode=yes \
+                    -o StrictHostKeyChecking=accept-new \
+                    "$SSH_USER@${K8S_HOST}" \
+                    "AWS_REGION='${AWS_REGION}' ECR_REGISTRY='${ECR_REGISTRY}' bash -s" <<'REMOTE'
 
 set -euo pipefail
 
@@ -106,10 +132,13 @@ kubectl create secret docker-registry ecr-secret \
 
 unset TOKEN
 
-echo "Updating Kubernetes deployment..."
+echo "Applying Kubernetes Service..."
 
-kubectl set image deployment/addressbook-deployment \
-    addressbook="$ECR_REGISTRY/$ECR_REPOSITORY:$IMAGE_TAG"
+kubectl apply -f /tmp/addressbook-k8s/service.yaml
+
+echo "Applying Kubernetes Deployment..."
+
+kubectl apply -f /tmp/addressbook-k8s/deployment.yaml
 
 echo "Waiting for rollout..."
 
@@ -120,12 +149,15 @@ echo "Checking application pods..."
 
 kubectl get pods -l app=addressbook -o wide
 
+echo "Checking Kubernetes service..."
+
+kubectl get service addressbook-service
+
 REMOTE
             '''
         }
     }
 }
-
 	
      
     }
