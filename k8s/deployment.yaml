@@ -1,0 +1,22 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: addressbook-deployment
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: addressbook
+  template:
+    metadata:
+      labels:
+        app: addressbook
+    spec:
+      imagePullSecrets:
+        - name: ecr-secret
+      containers:
+        - name: addressbook
+          image: 417873488781.dkr.ecr.ap-south-1.amazonaws.com/java-addressbook:16
+          imagePullPolicy: Always
+          ports:
+            - containerPort: 8080
