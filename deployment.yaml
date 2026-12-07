@@ -19,7 +19,7 @@ spec:
         app: mydeploy
     spec:
       containers:
-      - image: rajendrait99/addressbook:1.0
+      - image: ramyash25/addressbook:1.0
         name: addressbook
         ports:
         - containerPort: 8080
